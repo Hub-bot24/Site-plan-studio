@@ -13972,6 +13972,14 @@ const ROOF_GABLE_THICK_FT = 0.12;
 // read as an inconsistent, patchy ceiling rather than one plane -- the
 // literal "why is ceiling not white inside the house" this was.
 const ROOF_SOFFIT_COLOR_3D = '#F7F6F2';
+// A real gutter channel hanging just under the eave edge -- a fixed
+// "monument"/charcoal metal finish regardless of the roof's own colour,
+// the common real default where there's no separate fascia-colour system
+// to match against (same "fixed hardware colour" reasoning as every other
+// piece of applied trim/hardware elsewhere in this file).
+const GUTTER_HEIGHT_FT = 0.3;
+const GUTTER_WIDTH_FT = 0.22;
+const GUTTER_COLOR_3D = '#5B5F63';
 function build3DRoofMesh(el, preset, groundWFt, groundHFt){
   const wFt = el.wFt, hFt = el.hFt;
   if(!wFt || !hFt) return null;
@@ -14041,6 +14049,20 @@ function build3DRoofMesh(el, preset, groundWFt, groundHFt){
     const gable = new THREE.Mesh(geo, gableMat);
     gable.position.set(endSign*ridgeLenFt/2, eaveY, 0);
     group.add(gable);
+  });
+
+  // Gutters: a real channel hanging just under each eave edge -- the exact
+  // same eaveY/halfRunFt this function already derives the roof panels
+  // themselves from (by construction, per the panel-tilting comment above,
+  // the panel's own outer edge lands exactly at y=eaveY, z=±halfRunFt), so
+  // this never needs its own separate geometry derivation that could drift
+  // out of sync with where the roof edge actually ends up.
+  const gutterMat = new THREE.MeshStandardMaterial({color:new THREE.Color(GUTTER_COLOR_3D), roughness:0.4, metalness:0.5});
+  [-1, 1].forEach(sign=>{
+    const gutter = new THREE.Mesh(new THREE.BoxGeometry(ridgeLenFt, GUTTER_HEIGHT_FT, GUTTER_WIDTH_FT), gutterMat);
+    gutter.position.set(0, eaveY-GUTTER_HEIGHT_FT/2, sign*(halfRunFt+GUTTER_WIDTH_FT/2));
+    gutter.castShadow = false; // thin applied hardware -- the roof slope above it already grounds the eave with a real shadow
+    group.add(gutter);
   });
 
   // Everything above was built assuming the ridge runs along local X --
