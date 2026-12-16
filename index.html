@@ -950,6 +950,9 @@
             <button type="button" id="verifyUncheckAllBtn" class="linkbtn" title="Clear the checked mark from every dimension/wall on this page">Uncheck all</button>
           </span>
         </div>
+        <button class="btn secondary" id="exportSummaryCsvBtn" type="button" style="width:100%;margin-top:10px;" disabled>
+          <span class="btn-label">Export summary (.csv for Excel)</span>
+        </button>
       </div>
 
       <div class="panel disabled" id="titleBlockPanel">
@@ -1692,6 +1695,7 @@ const markupPctInput = document.getElementById('markupPctInput');
 const taxPctInput = document.getElementById('taxPctInput');
 const proposalNotesInput = document.getElementById('proposalNotesInput');
 const exportProposalBtn = document.getElementById('exportProposalBtn');
+const exportSummaryCsvBtn = document.getElementById('exportSummaryCsvBtn');
 const saveProjectBtn = document.getElementById('saveProjectBtn');
 const savedProjectsSelect = document.getElementById('savedProjectsSelect');
 const loadProjectBtn = document.getElementById('loadProjectBtn');
@@ -2241,6 +2245,7 @@ async function applyLoadedProjectRecord(rec, name){
     titleBlockPanel.classList.remove('disabled');
     proposalPanel.classList.remove('disabled');
     exportProposalBtn.disabled = false;
+    exportSummaryCsvBtn.disabled = false;
   } else {
     scaleStatus.textContent = 'Not calibrated';
     scaleStatus.classList.remove('ok');
@@ -3793,6 +3798,7 @@ newPlanBtn.addEventListener('click', ()=>{
   titleBlockPanel.classList.add('disabled');
   proposalPanel.classList.add('disabled');
   exportProposalBtn.disabled = true;
+  exportSummaryCsvBtn.disabled = true;
   scaleStatus.textContent = 'Not calibrated';
   scaleStatus.classList.remove('ok');
   planStatusText.textContent = 'No plan loaded yet.';
@@ -4095,6 +4101,7 @@ confirmCalBtn.addEventListener('click', ()=>{
   titleBlockPanel.classList.remove('disabled');
   proposalPanel.classList.remove('disabled');
   exportProposalBtn.disabled = false;
+  exportSummaryCsvBtn.disabled = false;
   drawOverlay();
 });
 function pxPerDisplayUnit(){
@@ -11463,6 +11470,64 @@ exportProposalBtn.addEventListener('click', async ()=>{
   link.href = url;
   link.click();
   URL.revokeObjectURL(url);
+});
+// A PDF proposal is a client-facing document -- polished, but not something
+// you can paste numbers out of into a spreadsheet. This is the same
+// material-by-material breakdown already on screen in the Elements &
+// totals panel (same getMaterialSummary() call, same subtotal/markup/tax
+// math the PDF proposal above uses -- never a second, divergent
+// computation), as a plain .csv any spreadsheet app opens directly, so the
+// real area/cost figures can be copied into an existing Excel sheet
+// instead of retyped by hand off the screen.
+function csvCell(v){
+  const s = String(v);
+  return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s;
+}
+function csvRow(cells){
+  return cells.map(csvCell).join(',');
+}
+function buildSummaryCsv(){
+  const unit = unitAbbrev();
+  const lines = [];
+  lines.push(csvRow(['Item','Quantity','Unit','Count','Line cost']));
+  const summary = getMaterialSummary().filter(g=> g.area>0 || g.count>0);
+  let subtotal = 0;
+  summary.forEach(g=>{
+    lines.push(csvRow([g.label, formatNum(g.area), g.isPath ? unit : 'sq '+unit, g.count, g.cost>0 ? formatNum(g.cost) : '']));
+    subtotal += g.cost;
+  });
+  const markupAmt = subtotal * (state.markupPct/100);
+  const afterMarkup = subtotal + markupAmt;
+  const taxAmt = afterMarkup * (state.taxPct/100);
+  const grandTotal = afterMarkup + taxAmt;
+  lines.push('');
+  lines.push(csvRow(['Subtotal','','','',formatNum(subtotal)]));
+  if(state.markupPct>0) lines.push(csvRow(['Markup ('+formatNum(state.markupPct)+'%)','','','',formatNum(markupAmt)]));
+  if(state.taxPct>0) lines.push(csvRow(['Tax ('+formatNum(state.taxPct)+'%)','','','',formatNum(taxAmt)]));
+  lines.push(csvRow(['Grand total','','','',formatNum(grandTotal)]));
+  lines.push('');
+  lines.push(csvRow(['Total area (net)', formatNum(getTotalAreaDisplay()), 'sq '+unit]));
+  const cutoutTotal = getTotalCutoutAreaDisplay();
+  if(cutoutTotal>0) lines.push(csvRow(['Cutout area (subtracted)', formatNum(cutoutTotal), 'sq '+unit]));
+  const totalLength = getTotalPathLengthDisplay();
+  if(totalLength>0) lines.push(csvRow(['Total fence / line length', formatNum(totalLength), unit]));
+  return lines.join('\r\n');
+}
+exportSummaryCsvBtn.addEventListener('click', ()=>{
+  const csv = buildSummaryCsv();
+  // A UTF-8 BOM so Excel (which otherwise guesses the system codepage, not
+  // UTF-8) renders a currency/label with an accented or non-ASCII character
+  // correctly on first open, instead of mangling it -- harmless for plain
+  // ASCII content either way.
+  const blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const name = (state.projectName||'site-plan').trim().replace(/\s+/g,'_') || 'site-plan';
+  link.download = name+'_Summary.csv';
+  link.href = url;
+  link.click();
+  URL.revokeObjectURL(url);
+  flashButtonText(exportSummaryCsvBtn, '✓ Downloaded', 1400);
 });
 
 /* ============================ 3D Preview ============================ */
