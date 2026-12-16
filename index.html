@@ -1229,6 +1229,17 @@ const WALL_COLOR_INTERIOR = '#D9D4C8';
 const WALL_COLOR_EXTERIOR = '#8B8478';
 PRESETS.wall_interior = {label:'Wall — Interior', color:WALL_COLOR_INTERIOR, texture:null, quick:'none', isWall:true, wallType:'internal', thicknessM:0.09, wallHeightFt:WALL_HEIGHT_FT_3D};
 PRESETS.wall_exterior = {label:'Wall — Exterior', color:WALL_COLOR_EXTERIOR, texture:null, quick:'none', isWall:true, wallType:'external', thicknessM:0.19, wallHeightFt:WALL_HEIGHT_FT_3D};
+// Skirting/baseboard trim (3D only) -- an internal wall's own two faces
+// both face a real room on each side (an external wall's outer face faces
+// outdoors, which never gets interior trim), so this only ever applies to
+// wallType==='internal'. A real board, not a texture: a thin box standing
+// proud of the wall face, in the near-universal off-white gloss trim
+// colour real skirting is painted, regardless of the wall's own colour --
+// same "fixed material regardless of baseColor" reasoning as a bed's own
+// always-cream mattress elsewhere in this file.
+const TRIM_HEIGHT_FT = 4/12;
+const TRIM_DEPTH_FT = 0.07;
+const TRIM_COLOR = '#F2F0EA';
 
 // Doors and windows: a small rect element that belongs to exactly one wall
 // (hostWallId) at a distance along it (offsetFt) instead of a free xPx/yPx --
@@ -13311,6 +13322,8 @@ function build3DPathMesh(el, groundWFt, groundHFt){
   const openings = isWall
     ? currentPageElements().filter(o=>o.isOpening && o.hostWallId===el.id).sort((a,b)=>a.offsetFt-b.offsetFt)
     : [];
+  const isInteriorWall = isWall && el.wallType==='internal';
+  const trimMat = isInteriorWall ? new THREE.MeshStandardMaterial({color:new THREE.Color(TRIM_COLOR), roughness:0.45}) : null;
   for(let i=0;i<pts.length-1;i++){
     const a = pts[i], b = pts[i+1];
     const ax = a.x/state.scalePxPerFt - groundWFt/2, az = a.y/state.scalePxPerFt - groundHFt/2;
@@ -13319,6 +13332,7 @@ function build3DPathMesh(el, groundWFt, groundHFt){
     const segLen = Math.hypot(dx,dz);
     if(segLen<0.01) continue;
     const ux = dx/segLen, uz = dz/segLen;
+    const nx = -uz, nz = ux; // same 90-degree rotation build3DDoorLeafMesh/drawOpeningSymbol already use
     const sExt = (i===0) ? extStartFt : 0;
     const eExt = (i===pts.length-2) ? extEndFt : 0;
 
@@ -13337,6 +13351,28 @@ function build3DPathMesh(el, groundWFt, groundHFt){
       mesh.position.set(ax+ux*midFt, yBottom+boxH/2, az+uz*midFt);
       mesh.rotation.y = -Math.atan2(dz, dx);
       group.add(mesh);
+    }
+
+    // Skirting/baseboard trim -- a thin strip standing proud of EACH face of
+    // an internal wall (both sides face a real room), running along the
+    // floor. Reuses the wall's own addBox logic/sense of "where is solid
+    // wall" conceptually, but as its own pass: a cut whose sill sits above
+    // the trim height (a window) still has solid wall behind the trim, so
+    // trim continues underneath it; a cut whose sill is at/near the floor
+    // (a door) has no wall there at all, so trim stops and resumes on the
+    // far side exactly like the wall body itself does.
+    function addTrimBox(startFt, endFt){
+      const boxLen = endFt-startFt;
+      if(boxLen<0.02) return;
+      const midFt = (startFt+endFt)/2;
+      [-1,1].forEach(side=>{
+        const offsetFt = side*(widthFt/2+TRIM_DEPTH_FT/2);
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(boxLen, TRIM_HEIGHT_FT, TRIM_DEPTH_FT), trimMat);
+        mesh.position.set(ax+ux*midFt+nx*offsetFt, TRIM_HEIGHT_FT/2, az+uz*midFt+nz*offsetFt);
+        mesh.rotation.y = -Math.atan2(dz, dx);
+        mesh.castShadow = false; // thin applied trim -- the wall behind it already grounds the room with a real shadow
+        group.add(mesh);
+      });
     }
 
     // Splits a run into individual glass panels at the SAME pitch the 2D
@@ -13392,6 +13428,7 @@ function build3DPathMesh(el, groundWFt, groundHFt){
 
     if(!cuts.length){
       addBox(-sExt, segLen+eExt, 0, heightFt);
+      if(isInteriorWall) addTrimBox(-sExt, segLen+eExt);
       continue;
     }
     let cursor = -sExt;
@@ -13401,9 +13438,19 @@ function build3DPathMesh(el, groundWFt, groundHFt){
       addBox(cursor, oStart, 0, heightFt);
       if(o.sill>0.02) addBox(oStart, oEnd, 0, o.sill);
       if(o.head < heightFt-0.02) addBox(oStart, oEnd, o.head, heightFt);
+      if(isInteriorWall){
+        addTrimBox(cursor, oStart);
+        // A window's own sill sits well above trim height, so there's solid
+        // wall behind the trim strip the whole way across -- the trim runs
+        // through underneath it, same as the wall body itself does. A door
+        // (sill===0) has no wall there at all, so trim simply stops and
+        // resumes on the far side, exactly like the wall body's own gap.
+        if(o.sill >= TRIM_HEIGHT_FT) addTrimBox(oStart, oEnd);
+      }
       cursor = Math.max(cursor, oEnd);
     });
     addBox(cursor, segLen+eExt, 0, heightFt);
+    if(isInteriorWall) addTrimBox(cursor, segLen+eExt);
   }
   return group;
 }
