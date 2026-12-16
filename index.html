@@ -737,8 +737,17 @@
 
       <div class="panel disabled" id="calibratePanel">
         <p class="eyebrow">02 — Calibrate scale</p>
-        <p class="helptext">Tap both ends of something on the plan whose real length you know — a wall, a door (usually 3 ft / 0.9 m), a fence line, or a printed dimension. Press and drag before releasing to fine-tune each point under the magnifier.</p>
-        <button class="btn secondary" id="calibrateBtn">Set scale</button>
+        <div class="field">
+          <label>If the plan states its own printed scale</label>
+          <div class="row2">
+            <span style="display:flex;align-items:center;white-space:nowrap;">Scale 1 :</span>
+            <input type="number" id="scaleRatioInput" step="1" min="1" placeholder="e.g. 100" style="flex:1;">
+          </div>
+          <p class="helptext" style="margin-top:4px;">The ratio printed on the plan (e.g. "1:100" or "SCALE 1:200"). Common imperial scales as a ratio: 1/4"=1'-0" is 1:48, 1/8"=1'-0" is 1:96, 3/16"=1'-0" is 1:64, 1"=20'-0" is 1:240.</p>
+        </div>
+        <button class="btn" id="useScaleRatioBtn" type="button">Use this scale</button>
+        <p class="helptext" style="margin-top:14px;">No printed scale, or not sure? Tap both ends of something on the plan whose real length you know — a wall, a door (usually 3 ft / 0.9 m), a fence line, or a printed dimension. Press and drag before releasing to fine-tune each point under the magnifier.</p>
+        <button class="btn secondary" id="calibrateBtn">Set scale by measuring</button>
         <button class="btn secondary" id="cancelCalibrateBtn" style="display:none;">Cancel</button>
         <div id="calInputRow" style="display:none;margin-top:10px;">
           <div class="field">
@@ -1562,6 +1571,8 @@ const calInputRow = document.getElementById('calInputRow');
 const calLengthInput = document.getElementById('calLengthInput');
 const calUnitSelect = document.getElementById('calUnitSelect');
 const confirmCalBtn = document.getElementById('confirmCalBtn');
+const scaleRatioInput = document.getElementById('scaleRatioInput');
+const useScaleRatioBtn = document.getElementById('useScaleRatioBtn');
 const scaleStatus = document.getElementById('scaleStatus');
 const sensitivityInput = document.getElementById('sensitivityInput');
 const sensitivityLabel = document.getElementById('sensitivityLabel');
@@ -3973,6 +3984,14 @@ async function renderPage(pageNum, opts){
     const viewport = page.getViewport({scale:factor});
     bgCanvas.width = overlayCanvas.width = Math.round(viewport.width);
     bgCanvas.height = overlayCanvas.height = Math.round(viewport.height);
+    // PDF points are a fixed, real physical unit (1/72 inch) by the format's
+    // own definition, regardless of what the drawing inside depicts -- this
+    // is what lets "type the plan's own printed scale" (see
+    // useScaleRatioBtn below) set an exact scale with no clicking/measuring
+    // at all: canvas pixels per real inch is just this render factor times
+    // 72, independent of zoom (scalePxPerFt is always defined in this
+    // canvas's own pixel space, never CSS/zoom space).
+    state.pdfRenderScale = factor;
     const ctx = bgCanvas.getContext('2d');
     await page.render({canvasContext:ctx, viewport}).promise;
     applyPdfMasks(ctx, pageNum);
@@ -4081,14 +4100,10 @@ function cancelCalibration(){
   scaleStatus.textContent = state.scalePxPerFt ? scaleStatusText() : 'Not calibrated';
   drawOverlay();
 }
-confirmCalBtn.addEventListener('click', ()=>{
-  const val = parseFloat(calLengthInput.value);
-  if(!val || val<=0){
-    calLengthInput.focus();
-    return;
-  }
-  const lengthFt = val * (UNIT_TO_FT[calUnitSelect.value] || 1);
-  state.scalePxPerFt = state.calPendingPx / lengthFt;
+// Shared by both ways of finishing calibration (measuring two points, or
+// typing the plan's own printed scale directly) -- everything from here on
+// is "a scale now exists", regardless of which path set it.
+function finishCalibration(){
   state.calPoints=[];
   state.calPendingPx=null;
   calInputRow.style.display='none';
@@ -4103,6 +4118,38 @@ confirmCalBtn.addEventListener('click', ()=>{
   exportProposalBtn.disabled = false;
   exportSummaryCsvBtn.disabled = false;
   drawOverlay();
+}
+confirmCalBtn.addEventListener('click', ()=>{
+  const val = parseFloat(calLengthInput.value);
+  if(!val || val<=0){
+    calLengthInput.focus();
+    return;
+  }
+  const lengthFt = val * (UNIT_TO_FT[calUnitSelect.value] || 1);
+  state.scalePxPerFt = state.calPendingPx / lengthFt;
+  finishCalibration();
+});
+// Skips measuring entirely when the plan already states its own scale (very
+// common on a real, professionally drafted site plan) -- a PDF's point unit
+// is a fixed, real 1/72 inch by the format's own definition, independent of
+// what the drawing inside depicts, so pdfRenderScale (canvas px per PDF
+// point, captured once per page in renderPage) times 72 is canvas px per
+// real inch. A 1:N scale means 1 real inch on the page equals N/12 real
+// feet, so dividing gives canvas px per real foot directly -- exact, not an
+// estimate, and with no clicking required at all.
+useScaleRatioBtn.addEventListener('click', ()=>{
+  const n = parseFloat(scaleRatioInput.value);
+  if(!n || n<=0){
+    scaleRatioInput.focus();
+    return;
+  }
+  if(!state.pdfRenderScale){
+    alert('Load a plan first.');
+    return;
+  }
+  if(state.calibrating) cancelCalibration();
+  state.scalePxPerFt = state.pdfRenderScale*72*12/n;
+  finishCalibration();
 });
 function pxPerDisplayUnit(){
   return state.unit==='ft' ? state.scalePxPerFt : state.scalePxPerFt*FT_PER_M;
