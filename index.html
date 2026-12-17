@@ -12792,6 +12792,19 @@ function build3DFirepitMesh(el, baseColor, heightFt, pos){
     ember.position.set(0, heightFt*0.94, 0);
     group.add(ember);
   }
+  // A glowing material only lights ITSELF -- nothing about it makes nearby
+  // furniture/patio/walls actually look lit at night the way a real fire
+  // does. A genuine THREE.PointLight, warm-toned to match the ember's own
+  // colour, placed where visible flame would flicker up to (above the
+  // pit's own rim, not buried down at the ember surface). Deliberately
+  // left NOT shadow-casting: a flickering fire would need its shadow map
+  // recomputed constantly to stay correct, undoing the exact per-frame
+  // shadow cost the walkthrough performance fix just eliminated for the
+  // sun -- a fill light with no shadow is a standard, real-time-friendly
+  // simplification, not a corner cut.
+  const fireLight = new THREE.PointLight(0xFF8C42, 1.2, 18, 2);
+  fireLight.position.set(0, heightFt+0.8, 0);
+  group.add(fireLight);
   group.position.set(pos.x, 0, pos.z);
   if(el.shape==='rect') group.rotation.y = -(el.rotationDeg||0)*Math.PI/180;
   return group;
